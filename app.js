@@ -6,10 +6,10 @@ function showList(){ $('#welcome').classList.add('hidden');$('#listView').classL
 async function load(){try{const d=await api('/api/lists/current');list=d.list;selectedStores=list.supermarkets||[...STORES];$('#listTitle').textContent=list.name;$('#recoveryCode').textContent=token;showList();render();}catch(e){if(!list)showWelcome();if(token)toast('Lijst niet geladen. Code bewaard. Probeer opnieuw.')}}
 function render(){if(!list)return;const visible=list.items;$('#itemCount').textContent=visible.length;$('#doneCount').textContent=visible.filter(i=>!!i.checked).length;const ul=$('#items');ul.innerHTML='';if(!visible.length){const li=document.createElement('li');li.className='item';li.style.color='#809087';li.textContent='Je lijst is nog leeg. Voeg hierboven je eerste product toe.';ul.append(li)}visible.forEach(item=>{const li=document.createElement('li');li.className='item'+(item.checked?' checked':'');const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!item.checked;cb.setAttribute('aria-label','Afvinken '+item.name);cb.onchange=async()=>{try{await api('/api/items/'+item.id,{method:'PATCH',body:JSON.stringify({checked:cb.checked})});await load()}catch(e){toast(e.message)}};const name=document.createElement('span');name.className='item-name';name.textContent=item.name;const qty=document.createElement('span');qty.className='item-qty';qty.textContent='× '+item.quantity;qty.setAttribute('role','button');qty.tabIndex=0;
 qty.onclick=async()=>{const n=prompt('Aantal verpakkingen',item.quantity);if(!n)return;if(!quantity(n))return toast('Kies 1 tot 999 verpakkingen');try{await api('/api/items/'+item.id,{method:'PATCH',body:JSON.stringify({quantity:n.trim()})});await load()}catch(e){toast(e.message)}};
-const del=document.createElement('button');del.className='delete';del.textContent='×';del.setAttribute('aria-label','Verwijder '+item.name);del.onclick=async()=>{try{await api('/api/items/'+item.id,{method:'DELETE'});await load()}catch(e){toast(e.message)}};li.append(cb,name,qty,del);ul.append(li);addComparison(li,item)});renderStores();totals()}
+const del=document.createElement('button');del.className='delete';del.textContent='×';del.setAttribute('aria-label','Verwijder '+item.name);del.onclick=async()=>{try{await api('/api/items/'+item.id,{method:'DELETE'});await load()}catch(e){toast(e.message)}};li.append(cb,name,qty,del);attachTools(li,item);ul.append(li);addComparison(li,item)});renderStores();favoriteBar();totals()}
 function renderStores(){const wrap=$('#storeChoices');wrap.innerHTML='';STORES.forEach(store=>{const label=document.createElement('label');label.className='store-choice';const cb=document.createElement('input');cb.type='checkbox';cb.checked=selectedStores.includes(store);cb.onchange=async()=>{selectedStores=cb.checked?[...selectedStores,store]:selectedStores.filter(x=>x!==store);try{const d=await api('/api/lists/current',{method:'PATCH',body:JSON.stringify({supermarkets:selectedStores})});list=d.list;selectedStores=list.supermarkets;render()}catch(e){toast(e.message)}};const span=document.createElement('span');span.textContent=store;label.append(cb,span);wrap.append(label)})}
 $('#createList').onclick=async()=>{try{const d=await api('/api/lists',{method:'POST',body:JSON.stringify({name:$('#newListName').value.trim()||'Mijn boodschappenlijst'})});token=d.token;localStorage.setItem('shoppingListToken',token);list=d.list;selectedStores=[...STORES];await load();toast('Je lijst is aangemaakt')}catch(e){toast(e.message)}};
-$('#addForm').onsubmit=async e=>{e.preventDefault();const name=$('#productName').value.trim();if(!name)return;try{await api('/api/items',{method:'POST',body:JSON.stringify({name,quantity:$('#quantity').value.trim()||'1'})});$('#productName').value='';$('#quantity').value='1';await load();$('#productName').focus()}catch(e){toast(e.message)}};
+$('#addForm').onsubmit=async e=>{e.preventDefault();const name=$('#productName').value.trim();if(!name)return;try{await api('/api/items',{method:'POST',body:JSON.stringify({name,scan:scanned?.name===name?scanned:null,quantity:$('#quantity').value.trim()||'1'})});scanned=null;$('#found').replaceChildren();$('#ean').value='';$('#matches').replaceChildren();$('#productName').value='';$('#quantity').value='1';await load();$('#productName').focus()}catch(e){toast(e.message)}};
 $('#renameBtn').onclick=async()=>{const name=prompt('Nieuwe naam voor je lijst:',list?.name||'Mijn boodschappenlijst');if(name===null)return;try{const d=await api('/api/lists/current',{method:'PATCH',body:JSON.stringify({name})});list=d.list;$('#listTitle').textContent=list.name;toast('Naam aangepast')}catch(e){toast(e.message)}};
 $('#clearDone').onclick=async()=>{if(!list||!list.items.some(i=>i.checked))return toast('Er zijn geen afgevinkte producten');if(!confirm('Alle afgevinkte producten verwijderen?'))return;try{for(const i of list.items.filter(i=>i.checked))await api('/api/items/'+i.id,{method:'DELETE'});await load()}catch(e){toast(e.message)}};
 $('#copyCode').onclick=async()=>{try{await navigator.clipboard.writeText(token);toast('Herstelcode gekopieerd')}catch(e){prompt('Kopieer deze herstelcode:',token)}};
@@ -56,7 +56,7 @@ function resultFor(item){
  const rec=cache.get(key(item))
  return rec?.date===day()?rec:null
 }
-function choices(i){return ranked(resultFor(i)?.rows||[],selectedStores)}
+function choices(i){const wanted=prefs()[i.id];return ranked((resultFor(i)?.rows||[]).filter(o=>!o.deal&&(!wanted||sizeKey(o.size)===wanted)),selectedStores)}
 function totals(){
  const lines=list.items.map(item=>({item,offers:choices(item)}))
  const bill=$('#bill'),shops=$('#shops'),mix=basket(lines)
@@ -72,7 +72,7 @@ function totals(){
  for(const b of complete)shops.append(node('p',b.store+' · '+(b.count?money(b.total):'—')+(b.full?'':' ('+b.count+'/'+lines.length+' · onvolledig)')))
  const one=complete[0]
  if(one?.full){
-  const sameSize=lines.every(l=>{const a=l.offers[0],b=l.offers.find(x=>x.shop===one.store);return a===b||a.size&&a.size===b.size})
+  const sameSize=lines.every(l=>{const a=l.offers[0],b=l.offers.find(x=>x.shop===one.store);return a===b||sizeKey(a.size)&&sizeKey(a.size)===sizeKey(b.size)})
   shops.append(node('strong',sameSize?'Verschil met '+one.store+' bij spreiden: '+money(one.total-mix.total):'De inhoud verschilt. Controleer de verpakkingen.'))
  }else shops.append(node('small','Geen volledige winkelprijs beschikbaar.'))
  $('#all').disabled=!lines.length||busy
@@ -94,13 +94,13 @@ async function getPrice(product){
   if(!date||[date[3],String(months.indexOf(date[2].toLowerCase())+1).padStart(2,'0'),date[1].padStart(2,'0')].join('-')!==rec.date)throw Error()
   for(const row of doc.querySelectorAll('tr')){
    const [info,price]=row.querySelectorAll('td')
-   if(!price||price.querySelector('del,s'))continue
+   if(!price)continue
    const shop=STORES.find(s=>info.textContent.trim().toLowerCase().startsWith(s.toLowerCase()))
    const a=info.querySelector('a'),title=a?.textContent.trim()
    const size=a?.nextElementSibling?.textContent.trim()||''
    const cents=parsePrice(price.textContent)
    const unit=price.textContent.match(/€\s*\d+[,.]\d{2}\s*per\s+[\w.]+/i)?.[0]||''
-   if(shop&&title&&cents)rec.rows.push({shop,title,size,cents,unit})
+   if(shop&&title&&cents)rec.rows.push({shop,title,size,cents,unit,deal:dealLabel(info,price)})
   }
  }catch{rec.error=true}
  finally{pending.delete(product);cache.set(product,rec);render()}
@@ -108,6 +108,8 @@ async function getPrice(product){
 function addComparison(li,item){
  const pane=node('div','','compare'),rec=resultFor(item),offers=choices(item),q=quantity(item.quantity)
  li.append(pane)
+ sizeControl(pane,item,rec)
+ if(item.scan)pane.append(node('small','De prijzen zijn alternatieven op naam. Controleer merk en inhoud.'))
  function card(o,first){
   const c=node('article','',first?'best':'')
   c.append(node('b',o.shop+' · '+money(o.cents)),node('span',o.title+' · '+o.size),node('small',o.unit))
@@ -121,6 +123,11 @@ function addComparison(li,item){
    offers.slice(1).forEach(o=>details.append(card(o,false)));pane.append(details)
   }
  }else if(rec)pane.append(node('div',rec.error?'Geen betrouwbare prijs van vandaag':'Geen prijs bij gekozen winkels'))
+ const specials=ranked(rec?.rows.filter(o=>o.deal&&(!prefs()[item.id]||sizeKey(o.size)===prefs()[item.id]))||[],selectedStores)
+ for(const o of specials){
+  const deal=card(o,false);deal.classList.add('offer')
+  deal.prepend(node('strong','ACTIE · '+o.deal));deal.append(node('small','Voorwaarden controleren · buiten totaal'));pane.append(deal)
+ }
  const button=node('button',pending.has(key(item))?'Even geduld…':rec?'Vernieuw':'Vergelijk prijzen','quiet')
  button.disabled=pending.has(key(item))||busy
  button.onclick=()=>{button.disabled=true;button.textContent='Even geduld…';getPrice(key(item))}
@@ -176,7 +183,126 @@ if(location.hostname==='appassets.androidplatform.net'){
  recovery.querySelector('p').textContent='Met deze code open je deze lijst opnieuw op dit toestel. Verwijderen van de app wist de lijsten.';
  $('#welcome p').textContent='Maak een privélijst op dit toestel of open een eerder opgeslagen lijst.';
  $('footer').textContent='Lokale opslag · Internet nodig voor prijsvergelijking';
- $('#shareBtn').onclick=()=>prompt('Kopieer je boodschappenlijst',list?.items.map(i=>(i.checked?'✓ ':'')+i.quantity+' × '+i.name).join('\n')||'');
+ $('#shareBtn').onclick=async()=>{
+ const text=list?.items.map(i=>(i.checked?'✓ ':'')+i.quantity+' × '+i.name).join('\n')
+ if(!text)return toast('Je lijst is nog leeg')
+ try{await navigator.clipboard.writeText(text);toast('Lijst gekopieerd om te delen')}catch{prompt('Kopieer je boodschappenlijst',text)}
+ };
 }
 
+function sizeKey(text){
+ const m=text.toLowerCase().trim().match(/^(?:per\s+)?(\d+(?:[,.]\d+)?)\s*(kg|kilo|gram|g|gr|ml|cl|liter|l|stuks?|st)$/)
+ if(!m)return ''
+ const u=m[2],n=Number(m[1].replace(',','.'))
+ if(!n)return ''
+ const mass=['kg','kilo','gram','g','gr'].includes(u)
+ const scale=['kg','kilo','liter','l'].includes(u)?1000:u==='cl'?10:1
+ return Number((n*scale).toFixed(4))+(mass?' g':u.startsWith('st')?' st':' ml')
+}
+function validCode(code){
+ if(!/^(?:\d{8}|\d{12,14})$/.test(code))return false
+ return [...code].reverse().reduce((s,c,i)=>s+Number(c)*(i%2?3:1),0)%10===0
+}
+function dealLabel(info,price){
+ const prefix=info.textContent.split(info.querySelector('a')?.textContent||'@')[0].replace(/^(?:Lidl|Albert Heijn|Aldi|PLUS|Jumbo)/i,'').replace(/Goedkoopst/ig,'').trim()
+ if(/gratis|korting|actie|bonus|voordeel|voor\s*€|%|\d\s*\+|2e|tweede/i.test(prefix))return prefix.slice(0,75)
+ if(price.querySelector('s,del')||(price.textContent.match(/€/g)||[]).length>2)return 'Controleer actievoorwaarden'
+ return ''
+}
+function prefs(){return JSON.parse(localStorage.getItem('prefs:'+token)||'{}')}
+function savePref(p){localStorage.setItem('prefs:'+token,JSON.stringify(p))}
+function favoriteBar(){
+ const bar=$('#quick');bar.replaceChildren()
+ for(const name of prefs().favorites||[]){
+  const b=node('button','★ '+name,'chip')
+  b.onclick=()=>{$('#productName').value=name;$('#quantity').focus()}
+  bar.append(b)
+ }
+}
+function attachTools(li,item){
+ const p=prefs(),f=p.favorites||[],saved=f.includes(item.name)
+ const star=node('button',saved?'★':'☆','star')
+ star.setAttribute('aria-label',saved?'Favoriet verwijderen':'Favoriet bewaren')
+ star.onclick=()=>{const p=prefs(),f=p.favorites||[];p.favorites=saved?f.filter(x=>x!==item.name):[...f,item.name];savePref(p);render()}
+ li.insertBefore(star,li.querySelector('.delete'))
+ if(item.scan){
+  const detail=node('div','','scanitem')
+  displayScan(detail,item.scan);li.append(detail)
+ }
+}
+function sizeControl(pane,item,rec){
+ const rows=rec?.rows.filter(r=>selectedStores.includes(r.shop))||[]
+ const sizes=[...new Set(rows.map(o=>sizeKey(o.size)).filter(Boolean))]
+ const want=prefs()[item.id]
+ if(!sizes.length&&!want)return
+ const select=node('select')
+ select.setAttribute('aria-label','Inhoud voor '+item.name)
+ select.add(new Option('Alle verpakkingen',''))
+ if(want&&!sizes.includes(want))sizes.push(want)
+ for(const s of sizes)select.add(new Option('Alleen '+s,s))
+ select.value=want||''
+ select.onchange=()=>{const p=prefs();p[item.id]=select.value;savePref(p);render()}
+ pane.append(select)
+}
+function displayScan(container,product){
+ container.replaceChildren()
+ if(/^https:\/\/images\.openfoodfacts\.org\/images\/products\/[a-zA-Z0-9._/-]+$/.test(product.image||'')){
+  const img=node('img');img.alt=product.name;img.src=product.image;img.onerror=()=>img.remove();container.append(img)
+ }
+ const t=node('div');t.append(node('b',product.name),node('small',[product.brand,product.size,product.code].filter(Boolean).join(' · ')))
+ const source=node('a','Open Food Facts · CC BY-SA');source.href='https://world.openfoodfacts.org/product/'+product.code;source.target='_blank';source.rel='noreferrer';t.append(source);container.append(t)
+}
+let scanned=null
+async function findCode(){
+ const code=$('#ean').value.trim(),box=$('#found')
+ scanned=null;box.textContent='Product ophalen…'
+ if(!validCode(code)){box.textContent='Controleer het nummer onder de barcode.';return}
+ try{
+  const res=await fetch('/api/barcode?code='+code)
+  if(!res.ok)throw Error()
+  const data=await res.json(),o=data.product
+  if($('#ean').value.trim()!==code)return
+  const name=o?.product_name_nl||o?.product_name
+  if(!name||!data.status)throw Error()
+  scanned={name:name.slice(0,160),brand:o.brands,size:o.quantity,code,image:o.image_front_small_url}
+  displayScan(box,scanned);$('#productName').value=scanned.name
+  $('#productName').focus()
+ }catch{box.textContent='Geen product gevonden. Vul de naam zelf in.'}
+}
+$('#lookup').onclick=findCode
+$('#ean').oninput=()=>{scanned=null;$('#found').replaceChildren()}
+$('#photo').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return
+ const box=$('#found')
+ try{
+  const bitmap=await createImageBitmap(file)
+  let code=''
+  try{const hits=await new BarcodeDetector({formats:['ean_13','ean_8','upc_a']}).detect(bitmap);code=hits.find(x=>validCode(x.rawValue))?.rawValue}catch{}
+  if(!code&&window.ZXing){
+   const canvas=node('canvas'),scale=Math.min(1,1800/Math.max(bitmap.width,bitmap.height))
+   canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale)
+   canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height)
+   const source=new ZXing.HTMLCanvasElementLuminanceSource(canvas)
+   const bin=new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(source))
+   code=new ZXing.MultiFormatReader().decode(bin).getText()
+  }
+  bitmap.close()
+  if(!code||!validCode(code))throw Error()
+  $('#ean').value=code;await findCode()
+ }catch{box.textContent='Niet leesbaar op dit toestel. Typ het nummer onder de barcode.'}
+ finally{e.target.value=''}
+}
+if(!('BarcodeDetector' in window)&&!window.ZXing)$('#photoLabel').hidden=true
+const catalog='Aardappelen|Appels|Appelsap|Avocado|Bananen|Bloem|Bloemkool|Broccoli|Bruine bonen|Boter|Chocolade|Cola|Courgette|Couscous|Eieren|Filet americain|Garnalen|Gehakt|Griekse yoghurt|Halfvolle melk|Ham|Havermout|Hüttenkäse|Jonge kaas|Kaas|Kipdijfilet|Kipfilet|Knoflook|Koffiebonen|Komkommer|Kristalsuiker|Magere kwark|Magere melk|Mayonaise|Mozzarella|Olijfolie|Paprika|Pasta|Pesto|Pindakaas|Rijst|Roomboter|Rundergehakt|Sinaasappels|Sla|Spaghetti|Spinazie|Thee|Tomaten|Tonijn|Uien|Volkorenbrood|Volkoren pasta|Volle melk|Wasmiddel|Water|Wraps|Yoghurt|Zalm'.split('|')
+$('#productName').oninput=e=>{
+ const q=e.target.value.trim().toLowerCase(),bar=$('#matches')
+ bar.replaceChildren()
+ if(!q)return
+ const names=[...new Set([...(prefs().favorites||[]),...list.items.map(i=>i.name),...catalog])]
+ for(const n of names.filter(n=>n.toLowerCase().includes(q)).slice(0,6)){
+  const b=node('button',n,'chip');b.onclick=()=>{$('#productName').value=n;bar.replaceChildren();$('#quantity').focus()};bar.append(b)
+ }
+}
+
+if(location.hostname!=='appassets.androidplatform.net')$('#scanner').hidden=true;
 if(token)load();else showWelcome();

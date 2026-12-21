@@ -14,3 +14,11 @@ summary{cursor:pointer;font-weight:650}
 .compare b{font-size:16px}.compare summary{padding:6px 0}
 .item-qty{cursor:pointer;font-weight:bold;color:#17553c;font-size:15px}
 #shops p{white-space:pre-line;line-height:1.6}#bill{font-variant-numeric:tabular-nums}
+
+.logo{background:#104c39}.chip,.star{color:#104c39;background:#ebf6e8;border:none;border-radius:20px;margin:3px;padding:9px 13px;font-weight:650}
+.star{font-size:21px;padding:5px 8px;background:transparent}.lookup,.scanitem{display:flex;gap:12px;align-items:center;margin:10px 0}
+.lookup input{min-width:0}.scanitem img{width:62px;height:76px;object-fit:contain}
+.scanitem{width:100%;overflow-wrap:anywhere}.scanitem:empty{display:none}.scanitem small,.scanitem a{display:block;color:#426458;font-size:12px}
+.compare select{width:100%;border:1px solid #dfeae3;padding:10px;border-radius:10px;background:white;color:#174e3c;font-size:15px}
+.compare .offer{background:#fff3d4;color:#74470b}#scanner{margin-bottom:14px}#photo{font-size:13px}
+#productName{min-width:0}.item-name{font-weight:650}.shops summary{color:#15583e}

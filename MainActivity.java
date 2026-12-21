@@ -5,6 +5,14 @@ import android.webkit.*;
 import android.content.Intent;
 import android.net.Uri;
 public class MainActivity extends Activity {
+ private ValueCallback<Uri[]> callback;
+ protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);
+  if(request==30&&callback!=null){
+   Uri uri=result==RESULT_OK&&data!=null?data.getData():null;
+   callback.onReceiveValue(uri!=null&&"content".equals(uri.getScheme())?new Uri[]{uri}:null);callback=null;
+  }
+ }
  public void onCreate(Bundle state){
   super.onCreate(state);
   WebView w=new WebView(this);
@@ -17,12 +25,34 @@ public class MainActivity extends Activity {
   w.getSettings().setAllowContentAccess(false);
   w.getSettings().setDomStorageEnabled(true);
   w.getSettings().setJavaScriptEnabled(true);
-  w.setWebChromeClient(new WebChromeClient());
+  w.setWebChromeClient(new WebChromeClient(){
+   public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> cb,FileChooserParams params){
+    if(callback!=null)callback.onReceiveValue(null);
+    callback=cb;
+    try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),30);}
+    catch(Exception e){cb.onReceiveValue(null);callback=null;}
+    return true;
+   }
+  });
   w.setWebViewClient(new WebViewClient(){
    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req){
     Uri uri=req.getUrl();
     try{
-     if(!"https".equals(uri.getScheme())||!"appassets.androidplatform.net".equals(uri.getHost()))throw new Exception();
+     if(!"https".equals(uri.getScheme()))throw new Exception();
+     boolean image="images.openfoodfacts.org".equals(uri.getAuthority())&&uri.getPath().startsWith("/images/products/");
+     boolean local="appassets.androidplatform.net".equals(uri.getAuthority());
+     if(image||(local&&"/api/barcode".equals(uri.getPath()))){
+      String code=uri.getQueryParameter("code");
+      if(!image&&(code==null||!code.matches("[0-9]{8}|[0-9]{12,14}")))throw new Exception();
+      java.net.URL endpoint=new java.net.URL(image?uri.toString():"https://world.openfoodfacts.org/api/v2/product/"+code+".json?fields=product_name_nl,product_name,brands,quantity,image_front_small_url");
+      java.net.HttpURLConnection c=(java.net.HttpURLConnection)endpoint.openConnection();
+      c.setInstanceFollowRedirects(false);c.setConnectTimeout(6000);c.setReadTimeout(7000);
+      c.setRequestProperty("User-Agent","Budgetkoning/3.0 (https://github.com/draqvilo-ai/boodschappen-app)");
+      if(c.getResponseCode()!=200||c.getContentLength()>2000000)throw new Exception();
+      if(image&&!c.getContentType().startsWith("image/"))throw new Exception();
+      return new WebResourceResponse(image?c.getContentType():"application/json",image?null:"UTF-8",c.getInputStream());
+     }
+     if(!local)throw new Exception();
      String path=uri.getPath();
      if("/api/prices".equals(path)){
       String q=uri.getQueryParameter("q").trim().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+","-");
@@ -34,7 +64,7 @@ public class MainActivity extends Activity {
       return new WebResourceResponse("text/plain","UTF-8",c.getInputStream());
      }
      String file="/".equals(path)?"index.html":path.substring(1);
-     if(!java.util.Arrays.asList("index.html","styles.css","app.js","manifest.json").contains(file))throw new Exception();
+     if(!java.util.Arrays.asList("scanner.js","index.html","styles.css","app.js","manifest.json").contains(file))throw new Exception();
      String mime=file.endsWith(".js")?"application/javascript":file.endsWith(".css")?"text/css":file.endsWith(".json")?"application/json":"text/html";
      return new WebResourceResponse(mime,"UTF-8",getAssets().open(file));
     }catch(Exception e){return new WebResourceResponse("text/plain","UTF-8",404,"Unavailable",null,new java.io.ByteArrayInputStream(new byte[0]));}
@@ -43,7 +73,7 @@ public class MainActivity extends Activity {
     Uri u=r.getUrl();
     if(!"https".equals(u.getScheme()))return true;
     if(Uri.parse(Config.URL).getAuthority().equals(u.getAuthority()))return false;
-    if("boodschappenvergelijk.nl".equals(u.getHost()))
+    if("boodschappenvergelijk.nl".equals(u.getHost())||"world.openfoodfacts.org".equals(u.getHost()))
      try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(android.content.ActivityNotFoundException ignored){}
     return true;
    }
