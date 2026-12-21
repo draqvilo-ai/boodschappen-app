@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+node test_prices.js
 APP_URL=https://appassets.androidplatform.net
 mkdir -p assets
 cp app.js index.html manifest.json styles.css assets/
