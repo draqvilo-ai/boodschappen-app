@@ -1,7 +1,7 @@
 import os, secrets, hashlib, sqlite3, json
 from flask import Flask, request, jsonify, send_from_directory, g
 
-app = Flask(__name__, static_folder='static')
+app = Flask(__name__, static_folder=None)
 DATABASE_URL = os.environ.get('DATABASE_URL', '')
 
 SUPERMARKETS = ['Lidl', 'Albert Heijn', 'Jumbo', 'Aldi', 'PLUS']
@@ -56,9 +56,14 @@ def current_list():
 def rowdict(row):
     return dict(row) if row is not None else None
 
+@app.get('/app.js')
+@app.get('/styles.css')
+def assets():
+    return send_from_directory('.',request.path[1:])
+
 @app.get('/')
 def index():
-    return send_from_directory('static', 'index.html')
+    return send_from_directory('.', 'index.html')
 
 @app.get('/api/health')
 def health():
@@ -138,9 +143,34 @@ def delete_item(item_id):
     return jsonify({'ok':True})
 
 @app.get('/manifest.json')
-def manifest(): return send_from_directory('static','manifest.json')
+def manifest(): return send_from_directory('.','manifest.json')
 @app.get('/sw.js')
-def sw(): return send_from_directory('static','sw.js', mimetype='application/javascript')
+def sw(): return send_from_directory('.','sw.js', mimetype='application/javascript')
+
+@app.after_request
+def no_private_cache(response):
+    if request.path.startswith('/api/'):
+        response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+@app.get('/api/prices')
+def prices():
+    import re, unicodedata, urllib.request
+    q = unicodedata.normalize('NFKD', request.args.get('q','')).encode('ascii','ignore').decode()
+    slug = re.sub('[^a-z0-9]+','-',q.lower()).strip('-')
+    if not 2 <= len(slug) <= 80:
+        return jsonify(error='Ongeldig product'), 400
+    url = 'https://boodschappenvergelijk.nl/vergelijk/' + slug + '/'
+    try:
+        with urllib.request.urlopen(url,timeout=6) as page:
+            if page.url != url or page.headers.get_content_type() != 'text/html':
+                raise ValueError()
+            data=page.read(2000001)
+            if len(data)>2000000:
+                raise ValueError()
+            return jsonify(html=data.decode('utf-8'),url=url)
+    except (OSError,ValueError):
+        return jsonify(error='Geen prijsbron beschikbaar'), 503
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 10000)))
