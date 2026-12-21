@@ -21,3 +21,13 @@ assert.equal(sizeKey('2 x 500 g'),'')
 assert.equal(validCode('4006381333931'),true)
 assert.equal(validCode('4006381333932'),false)
 assert.equal(dealLabel({textContent:'Albert HeijnGoedkoopst1 + 1 gratisPerla',querySelector:()=>({textContent:'Perla'})},{}),'1 + 1 gratis')
+
+const quote=Function(code.slice(code.indexOf('function quote('),code.indexOf('const android='))+';return quote')()
+const coffee={deal:'1 + 1 gratis',original:799,cents:400}
+assert.equal(quote(coffee,1),799)
+assert.equal(quote(coffee,2),799)
+assert.equal(quote(coffee,3),1598)
+assert.equal(quote({...coffee,original:0},2),null)
+assert.equal(quote({...coffee,deal:'Alleen met kaart'},2),null)
+assert.equal(basket([{item:{quantity:'2'},offers:[{...coffee,cost:quote(coffee,2)}]}]).total,799)
+console.log('21 checks passed')

@@ -10,6 +10,8 @@ cp package/umd/index.min.js assets/scanner.js
 curl -fsSL https://www.apache.org/licenses/LICENSE-2.0.txt -o assets/LICENSE-ZXing.txt
 cp app.js index.html manifest.json styles.css assets/
 sed -i 's|<script src="/app.js"|<script src="/scanner.js" defer></script><script src="/app.js"|' assets/index.html
+npm install --ignore-scripts --no-save playwright-core@1.55.0
+node test_ui.cjs
 sdk="$ANDROID_HOME/platforms/android-35/android.jar"
 export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
 mkdir -p classes dex

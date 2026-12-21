@@ -22,3 +22,11 @@ summary{cursor:pointer;font-weight:650}
 .compare select{width:100%;border:1px solid #dfeae3;padding:10px;border-radius:10px;background:white;color:#174e3c;font-size:15px}
 .compare .offer{background:#fff3d4;color:#74470b}#scanner{margin-bottom:14px}#photo{font-size:13px}
 #productName{min-width:0}.item-name{font-weight:650}.shops summary{color:#15583e}
+
+#lens{width:100%;max-height:300px;object-fit:cover;border-radius:16px;margin:12px 0}
+#catalogStatus{display:block;color:#546e63;margin:6px 0;font-size:12px}
+#matches{max-height:150px;overflow:auto}
+.pack{display:block;max-height:125px;max-width:100%;object-fit:contain;background:white;margin:10px auto;border-radius:10px}
+#sync p,#scanner p{line-height:1.55;font-size:14px;color:#425b51}
+#sync textarea,#pasteList{padding:10px;border:1px solid #b6c8c0;border-radius:10px}
+#syncStatus{font-weight:bold}

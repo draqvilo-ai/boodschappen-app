@@ -1,6 +1,11 @@
 const $=s=>document.querySelector(s);const STORES=['Lidl','Albert Heijn','Jumbo','Aldi','PLUS'];let token=localStorage.getItem('shoppingListToken')||'';let list=null;let selectedStores=[...STORES];let toastTimer;
 function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2600)}
-async function api(path,opts={}){if(location.hostname==='appassets.androidplatform.net')return localApi(path,opts);const headers={'Content-Type':'application/json',...(opts.headers||{})};if(token)headers['X-List-Token']=token;const res=await fetch(path,{...opts,headers});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||'Er ging iets mis');return data}
+async function api(path,opts={}){if(location.hostname==='appassets.androidplatform.net'){
+ if(opts.method&&channel?.readyState==='open'&&!host)return sendEdit(path,opts)
+ const res=localApi(path,opts)
+ if(opts.method&&host)setTimeout(()=>{if(host)sendState()},20)
+ return res
+}const headers={'Content-Type':'application/json',...(opts.headers||{})};if(token)headers['X-List-Token']=token;const res=await fetch(path,{...opts,headers});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||'Er ging iets mis');return data}
 function showWelcome(){ $('#welcome').classList.remove('hidden');$('#listView').classList.add('hidden') }
 function showList(){ $('#welcome').classList.add('hidden');$('#listView').classList.remove('hidden') }
 async function load(){try{const d=await api('/api/lists/current');list=d.list;selectedStores=list.supermarkets||[...STORES];$('#listTitle').textContent=list.name;$('#recoveryCode').textContent=token;showList();render();}catch(e){if(!list)showWelcome();if(token)toast('Lijst niet geladen. Code bewaard. Probeer opnieuw.')}}
@@ -17,7 +22,7 @@ $('#restoreBtn').onclick=()=>{const value=prompt('Plak de herstelcode van je boo
 $('#shareBtn').onclick=async()=>{const shareData={title:'Mijn boodschappenlijst',text:'Open mijn boodschappen-app: '+location.origin,url:location.href};try{if(navigator.share)await navigator.share(shareData);else{await navigator.clipboard.writeText(location.href);toast('Link gekopieerd')}}catch(e){if(e.name!=='AbortError')toast('Delen is niet gelukt')}};
 if(location.hostname!=='appassets.androidplatform.net'&&'serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 
-async function restore(code){if(location.hostname==='appassets.androidplatform.net'){if(!localStorage.getItem('bk:'+code))return toast('Geen lijst op dit toestel');token=code;localStorage.setItem('shoppingListToken',code);return load()}
+async function restore(code){if(peer)leave();if(location.hostname==='appassets.androidplatform.net'){if(!localStorage.getItem('bk:'+code))return toast('Geen lijst op dit toestel');token=code;localStorage.setItem('shoppingListToken',code);return load()}
  try{
    const r=await fetch('/api/lists/current',{headers:{'X-List-Token':code},cache:'no-store'});
    if(!r.ok||!(await r.json()).list)throw Error();
@@ -35,14 +40,14 @@ function parsePrice(text){
  return m?Number(m[1])*100+Number(m[2]):0
 }
 function ranked(rows,shops){
- return rows.filter(r=>shops.includes(r.shop)&&r.cents>0).sort((a,b)=>a.cents-b.cents||a.shop.localeCompare(b.shop))
+ return rows.filter(r=>shops.includes(r.shop)&&r.cents>0).sort((a,b)=>(a.cost??a.cents)-(b.cost??b.cents)||a.shop.localeCompare(b.shop))
 }
 function basket(lines,store){
  let count=0,total=0,left=0,groups=new Map()
  for(const {item,offers} of lines){
   const best=offers.find(o=>!store||o.shop===store),q=quantity(item.quantity)
   if(!best||!q)continue
-  const cost=best.cents*q
+  const cost=best.cost??best.cents*q
   count++;total+=cost;if(!item.checked)left+=cost
   if(!groups.has(best.shop))groups.set(best.shop,{sum:0,names:[]})
   const g=groups.get(best.shop);g.sum+=cost;g.names.push(q+' × '+item.name)
@@ -53,10 +58,10 @@ function node(tag,text,cls){
  const el=document.createElement(tag);el.textContent=text||'';if(cls)el.className=cls;return el
 }
 function resultFor(item){
- const rec=cache.get(key(item))
+ const rec=cache.get(key(item))||JSON.parse(localStorage.getItem('today:'+key(item))||'null')
  return rec?.date===day()?rec:null
 }
-function choices(i){const wanted=prefs()[i.id];return ranked((resultFor(i)?.rows||[]).filter(o=>!o.deal&&(!wanted||sizeKey(o.size)===wanted)),selectedStores)}
+function choices(i){const wanted=prefs()[i.id];return ranked((resultFor(i)?.rows||[]).filter(o=>(!wanted||sizeKey(o.size)===wanted)).map(o=>({...o,cost:quote(o,quantity(i.quantity))})).filter(o=>o.cost!==null),selectedStores)}
 function totals(){
  const lines=list.items.map(item=>({item,offers:choices(item)}))
  const bill=$('#bill'),shops=$('#shops'),mix=basket(lines)
@@ -82,10 +87,11 @@ let busy=false
 async function getPrice(product){
  if(pending.has(product))return
  pending.add(product)
- const url='https://boodschappenvergelijk.nl/vergelijk/'+product.replace(/[^a-z0-9]+/g,'-')+'/'
+ const slug=directory.get(product)||product.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
+ const url='https://boodschappenvergelijk.nl/vergelijk/'+slug+'/'
  const rec={date:day(),rows:[],url}
  try{
-  const response=await fetch('/api/prices?q='+encodeURIComponent(product),{cache:'no-store'})
+  const response=await fetch('/api/prices?q='+encodeURIComponent(slug),{cache:'no-store'})
   if(!response.ok)throw Error()
   const html=location.hostname==='appassets.androidplatform.net'?await response.text():(await response.json()).html
   const doc=new DOMParser().parseFromString(html,'text/html')
@@ -100,10 +106,12 @@ async function getPrice(product){
    const size=a?.nextElementSibling?.textContent.trim()||''
    const cents=parsePrice(price.textContent)
    const unit=price.textContent.match(/€\s*\d+[,.]\d{2}\s*per\s+[\w.]+/i)?.[0]||''
-   if(shop&&title&&cents)rec.rows.push({shop,title,size,cents,unit,deal:dealLabel(info,price)})
+   const amounts=price.textContent.match(/€\s*\d+[,.]\d{2}/g)||[]
+   const original=amounts.length===3&&unit?parsePrice(amounts[1]):0
+   if(shop&&title&&cents)rec.rows.push({shop,title,size,cents,unit,original,link:a.getAttribute('href'),deal:dealLabel(info,price)})
   }
  }catch{rec.error=true}
- finally{pending.delete(product);cache.set(product,rec);render()}
+ finally{pending.delete(product);cache.set(product,rec);try{if(!rec.error)localStorage.setItem('today:'+product,JSON.stringify(rec));else localStorage.removeItem('today:'+product)}catch{}render()}
 }
 function addComparison(li,item){
  const pane=node('div','','compare'),rec=resultFor(item),offers=choices(item),q=quantity(item.quantity)
@@ -113,7 +121,10 @@ function addComparison(li,item){
  function card(o,first){
   const c=node('article','',first?'best':'')
   c.append(node('b',o.shop+' · '+money(o.cents)),node('span',o.title+' · '+o.size),node('small',o.unit))
-  if(first)c.append(node('strong',q?q+' × '+money(o.cents)+' = '+money(q*o.cents):'Tik op het aantal om het aan te passen'))
+  if(o.deal&&o.cost!=null){
+   c.classList.add('offer');c.replaceChildren(node('b',o.shop+' · '+o.deal),node('span',o.title+' · '+o.size),node('div','Normaal '+money(o.original)+' per verpakking'),node('strong',q+' verpakkingen · '+money(o.cost)))
+  }else if(first)c.append(node('strong',q+' × '+money(o.cents)+' = '+money(o.cost)))
+  productImage(o,c)
   return c
  }
  if(offers.length){
@@ -123,7 +134,7 @@ function addComparison(li,item){
    offers.slice(1).forEach(o=>details.append(card(o,false)));pane.append(details)
   }
  }else if(rec)pane.append(node('div',rec.error?'Geen betrouwbare prijs van vandaag':'Geen prijs bij gekozen winkels'))
- const specials=ranked(rec?.rows.filter(o=>o.deal&&(!prefs()[item.id]||sizeKey(o.size)===prefs()[item.id]))||[],selectedStores)
+ const specials=ranked(rec?.rows.filter(o=>o.deal&&quote(o,q)===null&&(!prefs()[item.id]||sizeKey(o.size)===prefs()[item.id]))||[],selectedStores)
  for(const o of specials){
   const deal=card(o,false);deal.classList.add('offer')
   deal.prepend(node('strong','ACTIE · '+o.deal));deal.append(node('small','Voorwaarden controleren · buiten totaal'));pane.append(deal)
@@ -138,13 +149,14 @@ $('#all').onclick=async()=>{
  if(busy)return
  busy=true
  const items=[...new Set(list.items.map(key))]
- cache.clear();render()
+ cache.clear();for(const product of items)localStorage.removeItem('today:'+product);render()
  try{for(const product of items)await getPrice(product)}
  finally{busy=false;render()}
 }
 let currentDay=day()
 setInterval(()=>{if(day()!==currentDay){currentDay=day();cache.clear();if(list)render()}},30000)
 $('#importList').onclick=async()=>{
+ if(android&&$('#pasteList').value.trim().startsWith('{'))return importCopy($('#pasteList').value.trim())
  const rows=$('#pasteList').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
  if(!rows.length||rows.length>100)return toast('Plak 1 tot 100 regels')
  const parsed=rows.map(row=>row.match(/^(✓\s*)?(?:(\d+)\s*[×x]\s*)?(.+)$/))
@@ -167,7 +179,7 @@ function localApi(path,opts){
  let data=path==='/api/lists'?{name:body.name,supermarkets:[...STORES],items:[]}:JSON.parse(localStorage.getItem('bk:'+key));
  if(!data)throw Error('Lijst ontbreekt');
  if(path==='/api/lists/current'&&opts.method==='PATCH')Object.assign(data,body);
- if(path==='/api/items')data.items.push({...body,id:id(),checked:false});
+ if(path==='/api/items')data.items.push({...body,id:id(),checked:!!body.checked});
  if(path.startsWith('/api/items/')){
    const itemId=path.split('/').pop();
    if(opts.method==='DELETE')data.items=data.items.filter(i=>i.id!==itemId);
@@ -299,10 +311,217 @@ $('#productName').oninput=e=>{
  bar.replaceChildren()
  if(!q)return
  const names=[...new Set([...(prefs().favorites||[]),...list.items.map(i=>i.name),...catalog])]
- for(const n of names.filter(n=>n.toLowerCase().includes(q)).slice(0,6)){
+ for(const n of names.filter(n=>q.split(/\s+/).every(word=>n.toLowerCase().includes(word))).sort((a,b)=>a.length-b.length).slice(0,12)){
   const b=node('button',n,'chip');b.onclick=()=>{$('#productName').value=n;bar.replaceChildren();$('#quantity').focus()};bar.append(b)
  }
 }
 
 if(location.hostname!=='appassets.androidplatform.net')$('#scanner').hidden=true;
+function quote(o,q){
+ if(!q)return null
+ if(!o.deal)return o.cents*q
+ const m=o.deal.trim().match(/^(\d+)\s*\+\s*(\d+)\s*gratis[.!]?$/i)
+ if(!m||!o.original||!Number(m[1])||!Number(m[2]))return null
+ const group=+m[1]+Number(m[2])
+ if(Math.abs(o.cents*group-o.original*m[1])>group/2)return null
+ return (Math.floor(q/group)*Number(m[1])+q%group)*o.original
+}
+const android=location.hostname==='appassets.androidplatform.net'
+const directory=new Map()
+function loadCatalog(rows){
+ for(const [name,slug] of rows){
+  if(typeof name==='string'&&/^[a-z0-9-]{2,100}$/.test(slug))directory.set(name.toLowerCase(),slug)
+ }
+ catalog.splice(0,0,...rows.map(row=>row[0]))
+ $('#catalogStatus').textContent=directory.size+' productgroepen van Boodschappenvergelijk'
+}
+async function refreshCatalog(){
+ const status=$('#catalogStatus')
+ try{
+  status.textContent='Productgroepen laden…'
+  const response=await fetch('/api/catalog')
+  if(!response.ok)throw Error()
+  const doc=new DOMParser().parseFromString(await response.text(),'text/html'),rows=[]
+  for(const a of doc.querySelectorAll('li a[href]')){
+   const hit=a.getAttribute('href').match(/^(?:https:\/\/boodschappenvergelijk\.nl)?\/vergelijk\/([a-z0-9-]+)\/?$/)
+   if(hit&&a.textContent.trim())rows.push([a.textContent.trim(),hit[1]])
+  }
+  if(rows.length<50)throw Error()
+  loadCatalog(rows);localStorage.setItem('directory4',JSON.stringify({date:day(),rows}))
+ }catch{status.textContent=directory.size?'Opgeslagen productgroepen · prijzen apart ophalen':'Basissuggesties · catalogus niet bereikbaar'}
+}
+if(android){
+ const saved=JSON.parse(localStorage.getItem('directory4')||'null')
+ if(saved)loadCatalog(saved.rows)
+ if(saved?.date!==day())refreshCatalog()
+}
+let cameraStream,launch=0
+function stopCamera(){
+ launch++;cameraStream?.getTracks().forEach(t=>t.stop());cameraStream=null
+ $('#lens').srcObject=null;$('#lens').hidden=true;$('#live').textContent='Camera starten'
+}
+$('#live').onclick=async()=>{
+ if(cameraStream)return stopCamera()
+ const v=$('#lens'),id=++launch
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
+  if(id!==launch){stream.getTracks().forEach(t=>t.stop());return}
+  cameraStream=stream;v.srcObject=stream;v.hidden=false;await v.play()
+  $('#live').textContent='Camera stoppen'
+  const canvas=document.createElement('canvas'),reader=new ZXing.MultiFormatReader()
+  function tick(){
+   if(id!==launch)return
+   try{
+    canvas.width=Math.min(1100,v.videoWidth);canvas.height=Math.round(canvas.width*v.videoHeight/v.videoWidth)
+    canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height)
+    const code=reader.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(canvas)))).getText()
+    if(validCode(code)){stopCamera();$('#ean').value=code;findCode();return}
+   }catch{}
+   setTimeout(tick,320)
+  }
+  tick()
+ }catch{stopCamera();toast('Camera niet beschikbaar. Kies een foto of typ de code.')}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCamera()})
+$('#scanner').ontoggle=()=>{if(!$('#scanner').open)stopCamera()}
+const imageCache=new Map()
+function productImage(o,card){
+ if(!android||!o.link)return
+ const b=node('button','Bekijk productfoto','quiet')
+ b.onclick=async()=>{
+  b.disabled=true;b.textContent='Foto ophalen…'
+  try{
+   if(!imageCache.has(o.link)){
+    const r=await fetch('/api/picture?url='+encodeURIComponent(o.link))
+    if(!r.ok)throw Error()
+    const blob=await r.blob()
+    if(!blob.type.startsWith('image/')||blob.size>2500000)throw Error()
+    imageCache.set(o.link,URL.createObjectURL(blob))
+   }
+   const img=node('img');img.className='pack';img.alt=o.title;img.src=imageCache.get(o.link)
+   img.onerror=()=>img.replaceWith(node('small','Geen productfoto beschikbaar'))
+   b.replaceWith(img)
+  }catch{b.textContent='Geen productfoto beschikbaar'}
+ }
+ card.append(b)
+}
+function exportData(){
+ return {name:list.name,items:list.items.map(({name,quantity,checked,id})=>({name,quantity,checked:!!checked,id})),supermarkets:selectedStores}
+}
+function safeList(data){
+ if(!Array.isArray(data?.items)||data.items.length>500||!Array.isArray(data.supermarkets))throw Error()
+ const ids=new Set()
+ const items=data.items.map(i=>{
+  if(!/^[a-f0-9]{32}$/.test(i.id)||ids.has(i.id)||typeof i.name!=='string'||!i.name.trim()||i.name.length>180||!quantity(i.quantity))throw Error()
+  ids.add(i.id);return {id:i.id,name:i.name,quantity:String(i.quantity),checked:!!i.checked}
+ })
+ return {items,name:String(data.name||'Samen').slice(0,100),supermarkets:STORES.filter(s=>data.supermarkets.includes(s))}
+}
+$('#backup').onclick=async()=>{
+ const text=JSON.stringify({v:4,list:exportData(),favorites:prefs().favorites||[],sizes:list.items.map(i=>prefs()[i.id]||'')})
+ $('#pasteList').value=text
+ try{await navigator.clipboard.writeText(text);toast('Kopie op klembord. Bewaar deze privé.')}catch{toast('Selecteer en kopieer de tekst hieronder.')}
+}
+async function importCopy(text){
+ try{
+  const data=JSON.parse(text),incoming=safeList(data.list)
+  if(data.v!==4||!Array.isArray(data.favorites)||!Array.isArray(data.sizes))throw Error()
+  const newList=localApi('/api/lists',{method:'POST',body:JSON.stringify({name:incoming.name})})
+  const p={favorites:data.favorites.filter(x=>typeof x==='string').slice(0,500)}
+  incoming.items.forEach((i,n)=>{if(typeof data.sizes[n]==='string')p[i.id]=data.sizes[n]})
+  localStorage.setItem('bk:'+newList.token,JSON.stringify(incoming))
+  localStorage.setItem('prefs:'+newList.token,JSON.stringify(p))
+  $('#pasteList').value='';await restore(newList.token);toast('Kopie als aparte lijst geopend')
+ }catch{toast('Ongeldige kopie. Je lijst is behouden.')}
+}
+
+let peer,channel,host=false,waiting=new Map()
+const syncMsg=message=>$('#syncStatus').textContent=message
+function leave(){
+ if(channel){channel.onclose=null;channel.close()}
+ if(peer)peer.close()
+ peer=channel=null
+ for(const x of waiting.values())x.reject(Error('Verbinding verbroken'))
+ waiting.clear();$('#signal').value='';syncMsg('Niet verbonden')
+}
+function sendEdit(path,opts){
+ return new Promise((resolve,reject)=>{
+  const id=crypto.randomUUID()
+  waiting.set(id,{resolve,reject})
+  setTimeout(()=>{if(waiting.delete(id))reject(Error('Geen bevestiging ontvangen'))},9000)
+  channel.send(JSON.stringify({id,path,method:opts.method,body:JSON.parse(opts.body||'{}')}))
+ })
+}
+function sendState(reply){
+ if(channel?.readyState==='open'&&host)channel.send(JSON.stringify({reply,data:exportData()}))
+}
+function bindChannel(c){
+ channel=c
+ let guestKey
+ c.onopen=()=>{
+  syncMsg(host?'Verbonden · je deelt deze lijst':'Verbonden · gedeelde kopie')
+  $('#signal').value=''
+  if(host)sendState()
+ }
+ c.onclose=()=>{if(channel===c)leave()}
+ c.onmessage=async e=>{
+  try{
+   if(typeof e.data!=='string'||e.data.length>240000)throw Error()
+   const msg=JSON.parse(e.data)
+   if(!host){
+    const data=safeList(msg.data)
+    if(!guestKey){
+     guestKey=localApi('/api/lists',{method:'POST',body:'{}'}).token
+     token=guestKey;localStorage.setItem('shoppingListToken',token)
+    }
+    localStorage.setItem('bk:'+guestKey,JSON.stringify(data))
+    await load()
+    if(waiting.has(msg.reply)){waiting.get(msg.reply).resolve({list:data});waiting.delete(msg.reply)}
+    return
+   }
+   const {path,method,body,id}=msg
+   const clean={}
+   if(path==='/api/items'&&method==='POST'){
+    if(typeof body.name!=='string'||!body.name.trim()||body.name.length>180||!quantity(body.quantity))throw Error()
+    clean.name=body.name;clean.quantity=String(body.quantity);clean.checked=!!body.checked
+   }else if(/^\/api\/items\/[0-9a-f]{32}$/.test(path)&&['DELETE','PATCH'].includes(method)){
+    if(typeof body.checked==='boolean')clean.checked=body.checked
+    if(quantity(body.quantity))clean.quantity=String(body.quantity)
+   }else if(path==='/api/lists/current'&&method==='PATCH'){
+    if(typeof body.name==='string')clean.name=body.name.slice(0,100)
+    if(Array.isArray(body.supermarkets))clean.supermarkets=STORES.filter(s=>body.supermarkets.includes(s))
+   }else throw Error()
+   localApi(path,{method,body:JSON.stringify(clean)})
+   await load();sendState(id)
+  }catch{leave();syncMsg('Verbinding gestopt. Controleer de lijst.')}
+ }
+}
+async function signal(mode){
+ try{
+  const area=$('#signal')
+  const description=mode==='offer'?null:JSON.parse(area.value.trim())
+  if(mode==='finish'){
+   if(!host||description.type!=='answer')throw Error()
+   await peer.setRemoteDescription(description);syncMsg('Verbinding maken…');return
+  }
+  leave();host=mode==='offer'
+  peer=new RTCPeerConnection({iceServers:[]})
+  if(host)bindChannel(peer.createDataChannel('lijst'))
+  else{
+   if(description.type!=='offer')throw Error()
+   peer.ondatachannel=e=>bindChannel(e.channel)
+   await peer.setRemoteDescription(description)
+  }
+  await peer.setLocalDescription(host?await peer.createOffer():await peer.createAnswer())
+  if(peer.iceGatheringState!=='complete')await new Promise(r=>{peer.onicegatheringstatechange=()=>{if(peer.iceGatheringState==='complete')r()};setTimeout(r,4500)})
+  area.value=JSON.stringify(peer.localDescription)
+  syncMsg(host?'Stuur de uitnodiging privé en plak hier het antwoord.':'Stuur het antwoord privé terug.')
+ }catch{syncMsg('Controleer de verbindingscode en probeer opnieuw.')}
+}
+for(const mode of ['offer','answer','finish'])$('#'+mode).onclick=()=>signal(mode)
+$('#disconnect').onclick=leave
+$('#copySignal').onclick=async()=>{try{await navigator.clipboard.writeText($('#signal').value);toast('Code gekopieerd')}catch{$('#signal').select()}}
+$('#sync').hidden=!android||!window.RTCPeerConnection
+$('#backup').hidden=!android
+
 if(token)load();else showWelcome();
