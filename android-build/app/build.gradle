@@ -1,0 +1,10 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+ namespace 'nl.budgetkoning.app'
+ compileSdk 35
+ defaultConfig { applicationId 'nl.budgetkoning.app'; minSdk 26; targetSdk 35; versionCode 1; versionName '1.0-test' }
+ sourceSets { main { assets.srcDirs = [layout.buildDirectory.dir('generated/web').get().asFile] } }
+}
+tasks.register('copyWeb', Copy) { from rootProject.projectDir.parentFile; include 'index.html', 'app.js', 'styles.css', 'manifest.json', 'sw.js'; into layout.buildDirectory.dir('generated/web') }
+tasks.named('preBuild').configure { dependsOn 'copyWeb' }
+dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
