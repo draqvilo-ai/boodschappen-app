@@ -113,9 +113,9 @@ def add_item():
     if supermarket and supermarket not in SUPERMARKETS: supermarket = ''
     item_id = secrets.token_hex(12)
     qty = str(body.get('quantity','1')).strip()[:30] or '1'
-    execute('INSERT INTO items (id,list_id,name,quantity,checked,supermarket) VALUES (%s,%s,%s,%s,%s,%s)' if g.db_kind == 'postgres' else 'INSERT INTO items (id,list_id,name,quantity,checked,supermarket) VALUES (?,?,?,?,?,?)', (item_id, listing['id'], name, qty, 0, supermarket))
+    execute('INSERT INTO items (id,list_id,name,quantity,checked,supermarket) VALUES (%s,%s,%s,%s,%s,%s)' if g.db_kind == 'postgres' else 'INSERT INTO items (id,list_id,name,quantity,checked,supermarket) VALUES (?,?,?,?,?,?)', (item_id, listing['id'], name, qty, int(body.get('checked') is True), supermarket))
     db().commit()
-    return jsonify({'id':item_id,'name':name,'quantity':qty,'checked':0,'supermarket':supermarket}), 201
+    return jsonify({'id':item_id,'name':name,'quantity':qty,'checked':int(body.get('checked') is True),'supermarket':supermarket}), 201
 
 @app.patch('/api/items/<item_id>')
 def update_item(item_id):
