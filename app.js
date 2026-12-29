@@ -61,7 +61,7 @@ function resultFor(item){
  const rec=cache.get(key(item))||JSON.parse(localStorage.getItem('today:'+key(item))||'null')
  return rec?.date===day()?rec:null
 }
-function choices(i){const wanted=prefs()[i.id];return ranked((resultFor(i)?.rows||[]).filter(o=>(!wanted||sizeKey(o.size)===wanted)).map(o=>({...o,cost:quote(o,quantity(i.quantity))})).filter(o=>o.cost!==null),selectedStores)}
+function choices(i){const rows=(resultFor(i)?.rows||[]).filter(o=>selectedStores.includes(o.shop));const wanted=prefs()[i.id];const sizes=[...new Set(rows.map(o=>sizeKey(o.size)).filter(Boolean))];const size=wanted||(sizes.length===1?sizes[0]:'');if(!size)return [];return ranked(rows.filter(o=>sizeKey(o.size)===size).map(o=>({...o,cost:quote(o,quantity(i.quantity))})).filter(o=>o.cost!==null),selectedStores)}
 function totals(){
  const lines=list.items.map(item=>({item,offers:choices(item)}))
  const bill=$('#bill'),shops=$('#shops'),mix=basket(lines)
@@ -133,7 +133,7 @@ function addComparison(li,item){
    const details=node('details');details.append(node('summary','Andere prijzen ('+(offers.length-1)+')'))
    offers.slice(1).forEach(o=>details.append(card(o,false)));pane.append(details)
   }
- }else if(rec)pane.append(node('div',rec.error?'Geen betrouwbare prijs van vandaag':'Geen prijs bij gekozen winkels'))
+ }else if(rec)pane.append(node('div',rec.error?'Geen betrouwbare prijs van vandaag':rec.rows.some(o=>selectedStores.includes(o.shop))?'Kies een vergelijkbare inhoud of controleer actievoorwaarden.':'Geen prijs bij gekozen winkels'))
  const specials=ranked(rec?.rows.filter(o=>o.deal&&quote(o,q)===null&&(!prefs()[item.id]||sizeKey(o.size)===prefs()[item.id]))||[],selectedStores)
  for(const o of specials){
   const deal=card(o,false);deal.classList.add('offer')
@@ -246,10 +246,10 @@ function sizeControl(pane,item,rec){
  const rows=rec?.rows.filter(r=>selectedStores.includes(r.shop))||[]
  const sizes=[...new Set(rows.map(o=>sizeKey(o.size)).filter(Boolean))]
  const want=prefs()[item.id]
- if(!sizes.length&&!want)return
+ if(!sizes.length&&!want){if(rows.length)pane.append(node('small','Geen verifieerbare verpakkingsinhoud; buiten totaal.'));return}
  const select=node('select')
  select.setAttribute('aria-label','Inhoud voor '+item.name)
- select.add(new Option('Alle verpakkingen',''))
+ select.add(new Option(sizes.length===1?'Automatisch · '+sizes[0]:'Kies vergelijkbare inhoud',''))
  if(want&&!sizes.includes(want))sizes.push(want)
  for(const s of sizes)select.add(new Option('Alleen '+s,s))
  select.value=want||''
