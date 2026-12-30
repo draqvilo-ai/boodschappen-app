@@ -130,7 +130,7 @@ public class MainActivity extends Activity {
     Uri u=r.getUrl();
     if(!"https".equals(u.getScheme()))return true;
     if(Uri.parse(Config.URL).getAuthority().equals(u.getAuthority()))return false;
-    if("boodschappenvergelijk.nl".equals(u.getHost())||"world.openfoodfacts.org".equals(u.getHost()))
+    if(java.util.Arrays.asList("boodschappenvergelijk.nl","world.openfoodfacts.org","www.lidl.nl","www.ah.nl","www.jumbo.com","www.aldi.nl","www.plus.nl").contains(u.getHost()))
      try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(android.content.ActivityNotFoundException ignored){}
     return true;
    }
