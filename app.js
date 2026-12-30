@@ -286,7 +286,7 @@ async function findCode(){
   if(!name||!data.status)throw Error()
   scanned={name:name.slice(0,160),brand:o.brands,size:o.quantity,code,image:o.image_front_small_url}
   displayScan(box,scanned);$('#productName').value=scanned.name
-  $('#productName').focus()
+  document.querySelector('[data-view=list]').click();$('#productName').blur()
  }catch{box.textContent='Geen product gevonden. Vul de naam zelf in.'}
 }
 $('#lookup').onclick=findCode
@@ -324,7 +324,7 @@ function searchOffers(group,host,version){
   const button=node('button','','search-offer');button.type='button';
   button.append(node('strong',o.title),node('span',o.shop+' · '+o.size+' · '+money(o.cents)),node('small',[o.unit,o.deal].filter(Boolean).join(' · ')));
   if(o.deal)button.classList.add('search-deal');
-  button.onclick=()=>{if(version!==searchVersion)return;selectedSearch={group,offer:o};$('#productName').value=o.title;$('#matches').replaceChildren(node('small','Gekozen: '+o.shop+' · '+money(o.cents)+' · '+o.size));};
+  button.onclick=()=>{if(version!==searchVersion)return;selectedSearch={group,offer:o};$('#productName').value=o.title;$('#productName').blur();$('#matches').replaceChildren(node('small','Gekozen: '+o.shop+' · '+money(o.cents)+' · '+o.size));};
   host.append(button)
  }
 }
@@ -555,13 +555,18 @@ $('#sync').hidden=!android||!window.RTCPeerConnection
 $('#backup').hidden=!android
 
 function setAddQuantity(n){n=Math.min(999,Math.max(1,n));$('#quantity').value=String(n);$('#quantityDisplay').textContent=String(n);$('#addMinus').disabled=n===1;$('#addPlus').disabled=n===999}
-$('#addMinus').onclick=()=>setAddQuantity((quantity($('#quantity').value)||1)-1);
-$('#addPlus').onclick=()=>setAddQuantity((quantity($('#quantity').value)||1)+1);
+$('#addMinus').onclick=()=>{document.activeElement?.blur();setAddQuantity((quantity($('#quantity').value)||1)-1)};
+$('#addPlus').onclick=()=>{document.activeElement?.blur();setAddQuantity((quantity($('#quantity').value)||1)+1)};
 setAddQuantity(1);
 for(const button of document.querySelectorAll('#bottomNav button'))button.onclick=()=>{
+ if(button.dataset.view!=='scanner')stopCamera();
+ document.activeElement?.blur();
  for(const panel of document.querySelectorAll('.view-panel'))panel.hidden=panel.id!=='view-'+button.dataset.view;
  for(const other of document.querySelectorAll('#bottomNav button')){if(other===button)other.setAttribute('aria-current','page');else other.removeAttribute('aria-current')}
  window.scrollTo(0,0);
 };
 $('#copyPlain').onclick=async()=>{const text=list?.items.map(i=>i.quantity+' × '+i.name).join('\n');if(!text)return toast('Je lijst is nog leeg');try{await navigator.clipboard.writeText(text);toast('Lijst gekopieerd. Plak deze in een bericht.')}catch{ $('#pasteList').value=text;$('#pasteList').select();toast('Kopieer de geselecteerde tekst.')}};
+const folderSites=[['Lidl','https://www.lidl.nl/'],['Albert Heijn','https://www.ah.nl/bonus'],['Jumbo','https://www.jumbo.com/'],['Aldi','https://www.aldi.nl/'],['PLUS','https://www.plus.nl/']];
+for(const [name,url] of folderSites){const a=node('a',name+' · Bekijk aanbiedingen en folders');a.href=url;a.rel='noopener noreferrer';$('#folderLinks').append(a)}
+if(!android)document.querySelector('[data-view=scanner]').hidden=true;
 if(token)load();else showWelcome();
