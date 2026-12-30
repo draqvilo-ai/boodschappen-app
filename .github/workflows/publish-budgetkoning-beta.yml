@@ -15,7 +15,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Budgetkoning
-          run-id: 52715197363
+          run-id: 52787903718
           github-token: ${{ github.token }}
           path: release
       - name: Verify APK and create checksum
@@ -29,4 +29,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create v0.5.0-beta.1 release/Budgetkoning.apk release/SHA256SUMS.txt --target 52162f5fd62ee02ca1b627fa8d5954e046d883a7 --prerelease --title "Budgetkoning 0.5 beta - 30 december 2026" --notes "Android-testversie voor vrijwillige testers. Nieuw: uitklapbare productzoekresultaten, prijzen voor het toevoegen en keuze van merk en winkel. Automatische tests zijn geslaagd; actuele supermarktprijzen en installatie op fysieke toestellen zijn nog niet gevalideerd. Geen Google Play-publicatie. De APK heeft een testhandtekening; updates van oudere testversies kunnen een nieuwe installatie vereisen. Maak eerst een kopie van je lijst voordat je een oudere app verwijdert. SHA256SUMS.txt bevat de controlehash."
+          mv release/Budgetkoning.apk release/Budgetkoning-Test-6.apk
+          (cd release && sha256sum Budgetkoning-Test-6.apk > SHA256SUMS.txt)
+          gh release create v0.6.0-beta.1 release/Budgetkoning-Test-6.apk release/SHA256SUMS.txt --target aa862502a83866fb5a57ca7967c17efac73844a6 --prerelease --title "Budgetkoning Test 6 - 30 december 2026" --notes "Android-testversie voor vrijwillige testers. Nieuw: uitklapbare productzoekresultaten, prijzen voor het toevoegen en keuze van merk en winkel. Automatische tests zijn geslaagd; actuele supermarktprijzen en installatie op fysieke toestellen zijn nog niet gevalideerd. Geen Google Play-publicatie. De APK heeft een testhandtekening; updates van oudere testversies kunnen een nieuwe installatie vereisen. Maak eerst een kopie van je lijst voordat je een oudere app verwijdert. SHA256SUMS.txt bevat de controlehash."
