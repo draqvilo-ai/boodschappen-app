@@ -66,6 +66,14 @@ function totals(){
  const bill=$('#bill'),shops=$('#shops'),mix=basket(lines)
  const complete=selectedStores.map(s=>basket(lines,s)).sort((a,b)=>b.count-a.count||a.total-b.total)
  const missing=lines.length-mix.count
+ const known=lines.map(({item,offers})=>({q:quantity(item.quantity),o:offers[0]})).filter(({q,o})=>q&&o&&Number.isFinite(o.original)&&o.original>0&&o.original*q>=o.cost);
+ const saved=known.reduce((sum,{q,o})=>sum+o.original*q-o.cost,0);
+ $('#stickyTotalLabel').textContent=missing&&mix.count?'Subtotaal te betalen':'Totaal te betalen';
+ $('#stickyPay').textContent=lines.length?(mix.count?money(mix.total):'—'):money(0);
+ $('#stickySaving').textContent=known.length?money(saved):lines.length?'—':money(0);
+ $('#stickyNormal').textContent=missing?missing+' zonder berekende prijs':known.length===lines.length&&lines.length?'Normaal '+money(mix.total+saved):'';
+ $('#stickyCoverage').textContent=lines.length?known.length+' van '+lines.length+' met bekende normale prijs':'Geen producten';
+
  bill.replaceChildren(node('b',mix.count?money(mix.total):'—'))
  bill.append(!lines.length?'Voeg je eerste product toe':!mix.count?'Nog geen dagprijzen':(mix.full?'Totaal':'Subtotaal')+' · '+mix.count+' van '+lines.length+' regels')
  if(missing)bill.append(node('div',missing+' niet meegerekend'))
